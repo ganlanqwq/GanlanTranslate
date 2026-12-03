@@ -64,8 +64,8 @@ DEPRECATED_ASR_BACKENDS = {'qwen': 'qwen_audio3', 'soniox': 'qwen_audio3', 'doub
 DASHSCOPE_ASR_MODEL = 'fun-asr-realtime'
 
 # Qwen 后端使用的模型
-# 注意：qwen3-asr-flash-realtime 快照将于 2026-10-10 下线，改用稳定别名（自动指向当前版本）；
-# 该后端整体已不推荐，默认后端已迁移到 qwen_audio3。
+# 注意：qwen3-asr-flash-realtime 的快照 2026-10-10 已下线，模型本身 2027-03-01 下线；
+# 该后端已停用（DEPRECATED_ASR_BACKENDS 把它换成 qwen_audio3），这里只留给旧代码读。
 QWEN_ASR_MODEL = 'qwen3-asr-flash-realtime'
 
 # Qwen WebSocket URL
@@ -263,7 +263,7 @@ LLM_APP_TITLE = ''
 #                 再走原翻译管线。
 CUSTOM_API_BASE_URL = ''               # 例如 https://api.openai.com/v1
 CUSTOM_API_KEY = ''
-CUSTOM_API_MODEL = ''                  # 模型名，例如 gpt-4o-audio-preview / qwen-omni-turbo
+CUSTOM_API_MODEL = ''                  # 模型名，例如 gpt-4o-audio-preview（qwen-omni-turbo 2026-10-10 已下线）
 CUSTOM_API_TIMEOUT = 30                # 单次 HTTP 请求超时（秒）
 CUSTOM_API_AUDIO_FORMAT = 'wav'        # 发送给 /audio/transcriptions 的容器格式
 CUSTOM_API_PROMPT = ''                 # 可选，发给 ASR 的提示词（whisper style）

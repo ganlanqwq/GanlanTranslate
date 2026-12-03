@@ -28,25 +28,46 @@
         ocr: 'qwen3.5-ocr',
     };
     // 以前的默认模型（用户没改过才会是它）→ 现在的默认。2026-11 岚：「不要用这些老模型了」
+    // （qwen-audio-3.0 流式、qwen3.5-flash 也在下面的下线表里）
     const OLD_DEFAULT_MODELS = {
-        'qwen-audio3-model': ['qwen-audio-3.0-asr-flash-streaming', DEFAULT_MODELS.asr],
-        'bailian-llm-model': ['qwen3.5-flash', DEFAULT_MODELS.llm],
         'bailian-ocr-model': ['qwen-vl-ocr', DEFAULT_MODELS.ocr],
     };
+    // 阿里云下线了 / 要下线的模型 → 替代的。表在 bailian_models.py，模板塞成 window.GL_BAILIAN_MODELS（2026-12）
+    const RETIRED_MODELS = (window.GL_BAILIAN_MODELS && window.GL_BAILIAN_MODELS.retired) || {};
+    const SNAPSHOT_RE = /^(.+?)-(?:\d{4}-\d{2}-\d{2}|\d{4})(?:-us)?$/;
+
+    function retiredReplacement(kind, model) {
+        const table = RETIRED_MODELS[kind] || {};
+        const key = String(model || '').trim().toLowerCase();
+        if (!key) return '';
+        if (table[key]) return table[key];
+        const snapshot = key.match(SNAPSHOT_RE);
+        return snapshot && table[snapshot[1]] ? table[snapshot[1]] : '';
+    }
 
     function upgradeOldDefaultModels() {
         let changed = false;
+        const swap = (id, kind) => {
+            const el = byId(id);
+            const next = el ? retiredReplacement(kind, el.value) : '';
+            if (next && next !== el.value.trim()) { el.value = next; changed = true; }
+        };
+        swap('qwen-audio3-model', 'realtime');
+        swap('bailian-llm-model', 'llm');
+        swap('bailian-ocr-model', 'ocr');
+        // 兼容模式里填的是百炼地址时，那几块的模型也一起换
+        if (isDashscopeUrl(val('custom-api-base-url'))) swap('custom-api-model', 'asr');
+        if (isDashscopeUrl(val('llm-base-url'))) swap('llm-model', 'llm');
+        if (isDashscopeUrl(val('screen-ocr-base-url'))) swap('screen-ocr-model', 'ocr');
         Object.entries(OLD_DEFAULT_MODELS).forEach(([id, [oldValue, newValue]]) => {
             const el = byId(id);
             if (el && el.value.trim() === oldValue) { el.value = newValue; changed = true; }
         });
-        // 兼容模式里填的是百炼地址、模型也是旧默认的，一起换
-        [['llm-base-url', 'llm-model', 'bailian-llm-model'], ['screen-ocr-base-url', 'screen-ocr-model', 'bailian-ocr-model']]
-            .forEach(([urlId, modelId, bailianId]) => {
-                const model = byId(modelId);
-                const [oldValue, newValue] = OLD_DEFAULT_MODELS[bailianId];
-                if (model && isDashscopeUrl(val(urlId)) && model.value.trim() === oldValue) { model.value = newValue; changed = true; }
-            });
+        const compatOcr = byId('screen-ocr-model');
+        if (compatOcr && isDashscopeUrl(val('screen-ocr-base-url')) && compatOcr.value.trim() === OLD_DEFAULT_MODELS['bailian-ocr-model'][0]) {
+            compatOcr.value = DEFAULT_MODELS.ocr;
+            changed = true;
+        }
         return changed;
     }
     const SUBS = ['asr', 'llm', 'ocr'];
@@ -371,7 +392,6 @@
         if (api && typeof api === 'object' && (api.mode === 'bailian' || api.mode === 'custom')) {
             setInput('bailian-llm-model', api.bailian_llm_model);
             setInput('bailian-ocr-model', api.bailian_ocr_model);
-            if (upgradeOldDefaultModels()) pendingModelUpgrade = true;
             mode = api.mode;
             // 1.1.2 测试版里兼容模式能选「百炼实时识别」；去掉之后，用着它又没填自定义识别接口的，换到百炼模式免得识别用不了
             if (mode === 'custom' && api.custom_asr_provider === 'bailian' && !customAsrFilled()) {
@@ -384,6 +404,7 @@
             const guess = inferFromLegacy();
             mode = stored === 'custom' || stored === 'bailian' ? stored : guess;
         }
+        if (upgradeOldDefaultModels()) pendingModelUpgrade = true;
         try { localStorage.setItem(MODE_KEY, mode); } catch (e) { /* ignore */ }
         syncBackendSelect(false);
         render(false);

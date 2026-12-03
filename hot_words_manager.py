@@ -168,7 +168,7 @@ class HotWordsManager:
         
         return all_hot_words
     
-    def create_vocabulary(self, target_model: str = 'paraformer-realtime-v2') -> str:
+    def create_vocabulary(self, target_model: str = 'fun-asr-realtime') -> str:
         """
         创建热词表
         
@@ -349,7 +349,7 @@ class HotWordsManager:
 
 # 便捷函数
 def create_hot_words_vocabulary(
-    target_model: str = 'paraformer-realtime-v2',
+    target_model: str = 'fun-asr-realtime',
     api_key: Optional[str] = None
 ) -> str:
     """
@@ -407,7 +407,7 @@ if __name__ == "__main__":
     # 创建热词表
     print("\n2. 创建热词表...")
     try:
-        vocabulary_id = manager.create_vocabulary(target_model='paraformer-realtime-v2')
+        vocabulary_id = manager.create_vocabulary(target_model='fun-asr-realtime')
         print(f"✓ 热词表创建成功，ID: {vocabulary_id}")
         
         # 查询热词表

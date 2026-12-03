@@ -552,8 +552,10 @@ def test_dashscope_asr_uses_chat_audio(monkeypatch):
     results = []
     cb = type('CB', (), {'on_session_started': lambda s: None, 'on_session_stopped': lambda s: None,
                          'on_result': lambda s, e: results.append(e.text), 'on_error': lambda s, e: results.append(e)})()
+    # （qwen3-asr-flash 2027-03-01 下线，现在会换成走原生接口的 qwen-audio-3.1-asr-flash，见 test_retired_models；
+    #  这里用一个还走兼容接口的名字测 /chat/completions 这条路）
     r = mod.CustomSttRecognizer(cb, base_url='https://dashscope.aliyuncs.com/compatible-mode/v1', api_key='k',
-                                model='qwen3-asr-flash', source_language='zh-CN')
+                                model='some-compat-asr', source_language='zh-CN')
     r.start(); r.send_audio_frame(b'\x00\x00' * 1600); r.stop()
     url, body = sent[0]
     assert url.endswith('/chat/completions') and results == ['你好']

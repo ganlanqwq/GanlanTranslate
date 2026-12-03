@@ -17,7 +17,7 @@ hiddenimports += collect_submodules('streaming_translation')
 hiddenimports += collect_submodules('local_asr')
 hiddenimports += collect_submodules('gguf')
 # 插件（plugins\*.zip）只能 import 打进包里的模块：插件管理本身，加上插件常用、程序自己没用到的标准库
-hiddenimports += ['personalization', 'log_tools', 'plugin_manager', 'zipimport', 'csv', 'sqlite3', 'urllib.request', 'urllib.parse', 'http.client',
+hiddenimports += ['personalization', 'log_tools', 'bailian_models', 'plugin_manager', 'zipimport', 'csv', 'sqlite3', 'urllib.request', 'urllib.parse', 'http.client',
                   'html', 'html.parser', 'xml.etree.ElementTree', 'difflib', 'textwrap', 'unicodedata', 'statistics',
                   'decimal', 'fractions', 'calendar', 'zoneinfo', 'uuid', 'hashlib', 'hmac', 'secrets', 'pathlib',
                   'dataclasses', 'enum', 'string', 'random', 'shlex', 'pprint', 'webbrowser']

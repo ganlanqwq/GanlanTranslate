@@ -343,7 +343,8 @@ def _ocr_base_url() -> str:
 
 # 阿里云已经下线的模型名 → 现在的名字。2026-10-11 岚本机：qwen-vl-ocr-latest 返回 404「Model not exist」，
 # 官方文档里只剩 qwen-vl-ocr（稳定版）、qwen-vl-ocr-2025-11-20、qwen3.5-ocr。浏览器里存的旧名字照样能用。
-_RETIRED_OCR_MODELS = {"qwen-vl-ocr-latest": "qwen-vl-ocr"}
+# 2026-10-10 阿里云下线了 qwen-vl-ocr-latest 和几个快照、qwen-vl-max / plus（替换表在 bailian_models.RETIRED['ocr']）
+_RETIRED_OCR_MODELS = {"qwen-vl-ocr-latest": "qwen3.5-ocr"}
 DEFAULT_OCR_MODEL = "qwen3.5-ocr"
 # 国际版（新加坡）没有 qwen3.5-ocr，只有 qwen-vl-ocr
 _INTL_OCR_FALLBACK = {"qwen3.5-ocr": "qwen-vl-ocr"}
@@ -351,7 +352,9 @@ _INTL_OCR_FALLBACK = {"qwen3.5-ocr": "qwen-vl-ocr"}
 
 def _ocr_model() -> str:
     model = (getattr(config, "SCREEN_OCR_MODEL", "") or "").strip() or DEFAULT_OCR_MODEL
+    import bailian_models
     model = _RETIRED_OCR_MODELS.get(model, model)
+    model = bailian_models.replace_for_url("ocr", model, _ocr_base_url())
     if _ocr_base_url().rstrip("/") == INTL_DASHSCOPE_COMPAT_URL:
         model = _INTL_OCR_FALLBACK.get(model, model)
     return model

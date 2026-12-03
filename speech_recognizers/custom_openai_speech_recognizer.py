@@ -252,6 +252,57 @@ def is_dashscope_url(url: str) -> bool:
     return 'dashscope' in str(url or '').lower() and 'aliyuncs.com' in str(url or '').lower()
 
 
+def uses_dashscope_native_asr(base_url: str, model: str) -> bool:
+    """qwen-audio-3.x-asr-flash 这类整句识别模型没有 OpenAI 兼容接口，只能走百炼原生的 HTTP 接口。
+    （qwen3-asr-flash 走兼容接口，2027-03-01 下线，替代它的就是 qwen-audio-3.1-asr-flash。）"""
+    name = str(model or '').strip().lower()
+    return is_dashscope_url(base_url) and name.startswith('qwen-audio') and 'stream' not in name
+
+
+def dashscope_native_asr_url(base_url: str) -> str:
+    from urllib.parse import urlsplit
+    parts = urlsplit(str(base_url or '').strip())
+    return f'{parts.scheme or "https"}://{parts.netloc}/api/v1/services/aigc/multimodal-generation/generation'
+
+
+def transcribe_via_dashscope_native(base_url: str, api_key: str, model: str, wav_bytes: bytes,
+                                    language: str = '', timeout: float = 30.0, sample_rate: int = 16000):
+    """百炼原生接口识别一段音频（qwen-audio-3.1-asr-flash 等），音频用 data URI，结果在 output.text。
+    文档：help.aliyun.com/zh/model-studio/qwen-audio-asr-http-api。返回 requests 的 Response 和文字。"""
+    b64 = base64.b64encode(wav_bytes).decode('ascii')
+    parameters: Dict[str, object] = {'format': 'wav', 'sample_rate': str(int(sample_rate or 16000))}
+    if language:
+        parameters['language_hints'] = [language]
+    payload = {
+        'model': model,
+        'input': {'messages': [{'role': 'user', 'content': [
+            {'type': 'input_audio', 'input_audio': {'data': f'data:audio/wav;base64,{b64}'}},
+        ]}]},
+        'parameters': parameters,
+    }
+    resp = requests.post(
+        dashscope_native_asr_url(base_url),
+        headers={'Authorization': f'Bearer {api_key}', 'Content-Type': 'application/json',
+                 'X-DashScope-SSE': 'disable'},
+        json=payload,
+        timeout=timeout,
+    )
+    text = ''
+    if resp.status_code < 400:
+        try:
+            output = resp.json().get('output') or {}
+            text = str(output.get('text') or '')
+            if not text:   # 万一回成多模态对话的样子
+                content = ((output.get('choices') or [{}])[0].get('message') or {}).get('content') or ''
+                if isinstance(content, list):
+                    content = ''.join(str(p.get('text') or '') for p in content if isinstance(p, dict))
+                text = str(content)
+            text = text.strip()
+        except ValueError:
+            text = ''
+    return resp, text
+
+
 def normalize_dashscope_url(url: str) -> str:
     """百炼地址漏了 /compatible-mode（比如填成 https://dashscope.aliyuncs.com/v1）：换成兼容模式的地址。"""
     from urllib.parse import urlsplit
@@ -265,7 +316,10 @@ def normalize_dashscope_url(url: str) -> str:
 def transcribe_via_chat(base_url: str, api_key: str, model: str, wav_bytes: bytes,
                         language: str = '', timeout: float = 30.0):
     """没有 /audio/transcriptions 的接口（百炼兼容模式的 qwen3-asr-flash 等）：把音频放进
-    /chat/completions 的 input_audio 里，回复内容就是识别出的文字。返回 requests 的 Response 和文字。"""
+    /chat/completions 的 input_audio 里，回复内容就是识别出的文字。返回 requests 的 Response 和文字。
+    百炼的 qwen-audio-3.x-asr-flash 没有兼容接口，转去走原生接口。"""
+    if uses_dashscope_native_asr(base_url, model):
+        return transcribe_via_dashscope_native(base_url, api_key, model, wav_bytes, language, timeout)
     b64 = base64.b64encode(wav_bytes).decode('ascii')
     payload: Dict[str, object] = {'model': model}
     if is_dashscope_url(base_url):
@@ -322,7 +376,14 @@ class CustomSttRecognizer(SpeechRecognizer):
         self._callback = callback
         self._base_url = normalize_dashscope_url(base_url or "").rstrip("/")
         self._api_key = api_key or ""
-        self._model = model or ""
+        self._model = (model or "").strip()
+        if is_dashscope_url(self._base_url):
+            # 阿里云下线了 / 要下线的模型换成替代的（qwen3-asr-flash 2027-03-01 下线 → qwen-audio-3.1-asr-flash）
+            import bailian_models
+            replaced = bailian_models.replacement('asr', self._model)
+            if replaced and replaced != self._model:
+                print(f"[ASR] {self._model} 已被阿里云下线或即将下线，改用 {replaced}")
+                self._model = replaced
         self._sample_rate = int(sample_rate or 16000)
         self._channels = max(1, int(channels or 1))
         self._timeout = int(timeout or 30)
@@ -440,14 +501,20 @@ class CustomSttRecognizer(SpeechRecognizer):
                     else:
                         text = (resp.text or "").strip()
             if self._use_chat:
-                resp, text = transcribe_via_chat(
-                    self._base_url, self._api_key, self._model, wav_bytes, language, self._timeout,
-                )
+                if uses_dashscope_native_asr(self._base_url, self._model):
+                    resp, text = transcribe_via_dashscope_native(
+                        self._base_url, self._api_key, self._model, wav_bytes, language, self._timeout,
+                        self._sample_rate,
+                    )
+                else:
+                    resp, text = transcribe_via_chat(
+                        self._base_url, self._api_key, self._model, wav_bytes, language, self._timeout,
+                    )
                 if resp.status_code >= 400:
                     snippet = (resp.text or "")[:300]
                     hint = ""
                     if "stream" in self._model.lower() or "realtime" in self._model.lower():
-                        hint = "（这是实时流式模型，只能在百炼模式里用；兼容模式请换成 qwen-audio-3.1-asr-flash 或 qwen3-asr-flash）"
+                        hint = "（这是实时流式模型，地址要填百炼的才会自动走实时识别；整句识别请换成 qwen-audio-3.1-asr-flash）"
                     raise RuntimeError(
                         f"custom_stt HTTP {resp.status_code}{hint}: {snippet}"
                     )

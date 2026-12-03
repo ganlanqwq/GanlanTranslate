@@ -75,7 +75,7 @@ except ImportError:  # pragma: no cover
 from resource_path import get_resource_path
 
 # 版本号：网页页脚和「详情」页显示，和 installer.nsi 的 APP_VERSION 保持一致
-APP_VERSION = '1.1.3'
+APP_VERSION = '1.1.4'
 # 「软件信息」页的链接（1.1.2）
 GITHUB_REPO_URL = 'https://github.com/ganlanqwq/GanlanTranslate'
 GITHUB_RELEASES_URL = GITHUB_REPO_URL + '/releases/latest'
@@ -570,10 +570,9 @@ def update_config(config_data):
             if 'preferred_backend' in asr:
                 config.PREFERRED_ASR_BACKEND = _sanitize_preferred_backend(asr['preferred_backend'])
             if 'qwen_audio3_model' in asr:
-                model_name = (asr['qwen_audio3_model'] or '').strip()
-                config.QWEN_AUDIO3_ASR_MODEL = (
-                    model_name or 'qwen-audio-3.1-asr-flash-streaming'
-                )
+                import bailian_models
+                model_name = bailian_models.replacement('realtime', (asr['qwen_audio3_model'] or '').strip())
+                config.QWEN_AUDIO3_ASR_MODEL = model_name or bailian_models.DEFAULT_ASR_REALTIME
             if 'enable_vad' in asr:
                 config.ENABLE_VAD = asr['enable_vad']
             if 'vad_threshold' in asr:
@@ -659,7 +658,9 @@ def update_config(config_data):
             if 'llm_base_url' in trans:
                 config.LLM_BASE_URL = (trans['llm_base_url'] or '').strip()
             if 'llm_model' in trans:
-                config.LLM_MODEL = (trans['llm_model'] or '').strip()
+                import bailian_models
+                config.LLM_MODEL = bailian_models.replace_for_url(
+                    'llm', (trans['llm_model'] or '').strip(), getattr(config, 'LLM_BASE_URL', ''))
             if 'llm_translation_formality' in trans:
                 config.LLM_TRANSLATION_FORMALITY = _sanitize_llm_translation_formality(
                     trans['llm_translation_formality']
@@ -940,8 +941,10 @@ def index():
         print(f'[个性化] 读取失败，用默认样子：{exc}')
         custom = personalization.sanitize({})
     # 安装版窗口里 navigator.languages 不一定是 Windows 的显示语言，直接告诉页面
+    import bailian_models
     return render_template('index.html', system_ui_language=ui_locale.system_ui_language(),
                            app_version=APP_VERSION, personalization=custom,
+                           bailian_models=bailian_models.table_for_page(),
                            repo_url=GITHUB_REPO_URL, releases_url=GITHUB_RELEASES_URL)
 
 
@@ -2004,6 +2007,9 @@ def test_custom_api_route():
         auth = {'Authorization': f'Bearer {api_key}'}
         reply = ''
         realtime = False
+        # 阿里云下线了 / 要下线的模型换成替代的再测（和真正用的时候一样）
+        import bailian_models
+        model = bailian_models.replace_for_url(kind if kind in ('asr', 'ocr') else 'llm', model, base)
         if kind == 'asr':
             from speech_recognizers.custom_openai_speech_recognizer import (
                 is_dashscope_url, normalize_dashscope_url, transcribe_via_chat,
@@ -2067,6 +2073,7 @@ def test_custom_api_route():
             'status_code': resp.status_code,
             'reply': reply,
             'expected': API_TEST_IMAGE_TEXT if kind == 'ocr' else '',
+            'model': model,
             'snippet': '' if ok else (resp.text or '')[:200],
         })
     except Exception as exc:
